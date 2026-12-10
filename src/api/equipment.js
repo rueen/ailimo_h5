@@ -57,6 +57,19 @@ export function getEquipmentTimeSlots() {
 }
 
 /**
+ * 设备预约报价（下单前预估价格，按当前登录用户的折扣计算）
+ * @param {object} data - { equipment_id, time_slots }
+ * @returns {Promise}
+ */
+export function quoteEquipmentOrder(data) {
+  return request({
+    url: '/h5/equipment-orders/quote',
+    method: 'post',
+    data
+  })
+}
+
+/**
  * 提交设备预约订单
  * @param {object} data - 订单数据
  * @returns {Promise}

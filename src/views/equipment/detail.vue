@@ -29,7 +29,13 @@
         </div>
         
         <h2 class="equipment-name">{{ equipment.name }}</h2>
-        
+
+        <!-- 单价 -->
+        <div class="equipment-price">
+          <span class="price-label">收费标准</span>
+          <span class="price-value">{{ formatEquipmentPrice(equipment.price) }}</span>
+        </div>
+
         <!-- 基本信息（富文本） -->
         <div v-if="equipment.details?.base_info" class="equipment-section">
           <h3>基本信息</h3>
@@ -53,6 +59,7 @@ import { showImagePreview } from 'vant'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { getEquipmentDetail } from '@/api/equipment'
 import PageTitle from '@/components/common/PageTitle.vue'
+import { formatEquipmentPrice } from '@/utils/price'
 
 const router = useRouter()
 const route = useRoute()
@@ -156,6 +163,27 @@ onMounted(() => {
     
     @media (max-width: 767px) {
       display: none; // 移动端导航栏已显示，隐藏页面标题
+    }
+  }
+
+  .equipment-price {
+    display: flex;
+    align-items: baseline;
+    gap: @padding-sm;
+    margin-bottom: @padding-lg;
+    padding: @padding-sm @padding-md;
+    background-color: var(--bg-color);
+    border-radius: @border-radius-md;
+
+    .price-label {
+      font-size: @font-size-sm;
+      color: var(--text-color-3);
+    }
+
+    .price-value {
+      font-size: @font-size-lg;
+      font-weight: 600;
+      color: @danger-color;
     }
   }
 

@@ -27,6 +27,21 @@
             <van-icon name="arrow" class="service-arrow" />
           </div>
 
+          <!-- 单价 -->
+          <van-cell v-if="selectedEquipment" title="单价">
+            <template #value>
+              <span class="unit-price">{{ formatEquipmentPrice(selectedEquipment.price) }}</span>
+              <van-tag
+                v-if="hasDiscount(userDiscount) && !isBlankValue(selectedEquipment.price)"
+                type="danger"
+                plain
+                class="discount-tag"
+              >
+                您享{{ formatDiscount(userDiscount) }}
+              </van-tag>
+            </template>
+          </van-cell>
+
           <!-- 备注 -->
           <van-field
             v-model="form.remark"
@@ -50,6 +65,42 @@
           </div>
         </van-cell-group>
 
+        <!-- 费用预估 -->
+        <div v-if="selectedEquipment" class="price-summary">
+          <template v-if="isBlankValue(selectedEquipment.price)">
+            <div class="price-empty">该设备暂未标价，费用请咨询客服</div>
+          </template>
+          <template v-else-if="selectedSlotCount === 0">
+            <div class="price-empty">选择预约时间段后自动计算费用</div>
+          </template>
+          <template v-else-if="quote && quote.priced">
+            <div class="price-line">
+              <span>{{ formatMoney(quote.unit_price) }} × {{ quote.slot_count }} 个时间段</span>
+              <span :class="{ 'line-through': hasDiscount(quote.discount_rate) }">
+                {{ formatMoney(quote.original_amount) }}
+              </span>
+            </div>
+            <div v-if="hasDiscount(quote.discount_rate)" class="price-line">
+              <span>折扣</span>
+              <span class="discount-text">{{ formatDiscount(quote.discount_rate) }}</span>
+            </div>
+            <div class="price-line price-total">
+              <span>预计金额</span>
+              <span class="total-amount">{{ formatMoney(quote.calculated_amount) }}</span>
+            </div>
+            <div class="price-tip">最终金额以订单详情为准</div>
+          </template>
+          <template v-else-if="quoteError">
+            <div class="price-empty price-error">
+              <span>费用计算失败{{ quoteError === true ? '' : `：${quoteError}` }}</span>
+              <span class="retry-btn" @click="refreshQuote">重试</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="price-empty"><van-loading size="16px">计算中...</van-loading></div>
+          </template>
+        </div>
+
         <!-- 提交按钮 -->
         <div class="submit-section">
           <van-button
@@ -68,16 +119,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showSuccessToast, showDialog } from 'vant'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PageTitle from '@/components/common/PageTitle.vue'
 import UniversalPicker from '@/components/common/UniversalPicker.vue'
 import DateTimeSlotPicker from '@/components/common/DateTimeSlotPicker.vue'
-import { getEquipmentList, getEquipmentAvailableSlots, createEquipmentOrder } from '@/api/equipment'
+import { getEquipmentList, getEquipmentAvailableSlots, createEquipmentOrder, quoteEquipmentOrder } from '@/api/equipment'
 import { useConfigStore } from '@/stores/config'
 import { flattenTimeSlots, formatSlotsForConfirm } from '@/utils/timeSlot'
+import { formatMoney, formatDiscount, formatEquipmentPrice, hasDiscount, isBlankValue } from '@/utils/price'
 
 const router = useRouter()
 const configStore = useConfigStore()
@@ -122,6 +174,86 @@ const equipmentColumns = computed(() => {
     details: item.details
   }))
 })
+
+/**
+ * 当前选中的设备
+ */
+const selectedEquipment = computed(() => {
+  return equipmentList.value.find(item => item.id === form.value.equipment_id) || null
+})
+
+/**
+ * 当前选择的时间段（扁平化）
+ */
+const selectedSlots = computed(() => flattenTimeSlots(dateTimeValue.value))
+const selectedSlotCount = computed(() => selectedSlots.value.length)
+
+// ========== 费用预估 ==========
+
+/**
+ * 报价结果（由服务端按当前用户折扣计算）
+ */
+const quote = ref(null)
+/**
+ * 当前用户的设备预约折扣（来自报价结果，报价刷新期间保持不变，避免闪烁）
+ */
+const userDiscount = ref(null)
+/**
+ * 报价失败信息（false 表示无错误）
+ */
+const quoteError = ref(false)
+let quoteTimer = null
+let quoteSeq = 0
+
+/**
+ * 请求报价（防抖，并丢弃过期响应）
+ */
+function refreshQuote() {
+  clearTimeout(quoteTimer)
+  quote.value = null
+  quoteError.value = false
+  // 使进行中的旧请求失效
+  const seq = ++quoteSeq
+  if (!form.value.equipment_id) return
+
+  quoteTimer = setTimeout(async () => {
+    try {
+      const result = await quoteEquipmentOrder({
+        equipment_id: form.value.equipment_id,
+        time_slots: selectedSlots.value
+      })
+      if (seq === quoteSeq) {
+        quote.value = result
+        userDiscount.value = result?.discount_rate ?? null
+      }
+    } catch (error) {
+      console.error('获取费用预估失败:', error)
+      if (seq === quoteSeq) quoteError.value = error?.message || true
+    }
+  }, 300)
+}
+
+watch(
+  () => [form.value.equipment_id, selectedSlots.value.join(',')],
+  refreshQuote
+)
+
+/**
+ * 确认弹窗中的费用说明
+ */
+function getPriceConfirmText() {
+  if (!selectedEquipment.value || isBlankValue(selectedEquipment.value.price)) {
+    return '费用：询价（请咨询客服）'
+  }
+  if (!quote.value || !quote.value.priced) {
+    // 报价失败或尚未返回时也明确告知，避免用户以为没有费用
+    return '费用：以订单详情为准'
+  }
+  const discountText = hasDiscount(quote.value.discount_rate)
+    ? `（原价 ${formatMoney(quote.value.original_amount)}，${formatDiscount(quote.value.discount_rate)}）`
+    : ''
+  return `预计金额：${formatMoney(quote.value.calculated_amount)}${discountText}`
+}
 
 /**
  * 加载设备列表
@@ -216,7 +348,8 @@ async function handleSubmit() {
 
   try {
     // 显示确认对话框
-    const confirmMessage = `确认提交预约吗？\n\n预约信息：\n${formatSlotsForConfirm(dateTimeValue.value)}`
+    const priceText = getPriceConfirmText()
+    const confirmMessage = `确认提交预约吗？\n\n预约信息：\n${formatSlotsForConfirm(dateTimeValue.value)}${priceText ? `\n\n${priceText}` : ''}`
     
     await showDialog({
       title: '确认提交',
@@ -295,6 +428,78 @@ onMounted(() => {
     padding: @padding-md;
     background-color: var(--bg-color-white);
     border-radius: @border-radius-md;
+  }
+
+  .unit-price {
+    color: @danger-color;
+    font-weight: 600;
+  }
+
+  .discount-tag {
+    margin-left: @padding-xs;
+  }
+
+  .price-summary {
+    margin: @padding-md 0;
+    padding: @padding-md;
+    background-color: var(--bg-color-white);
+    border-radius: @border-radius-md;
+    font-size: @font-size-md;
+    color: var(--text-color-2);
+
+    .price-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      line-height: 28px;
+    }
+
+    .line-through {
+      text-decoration: line-through;
+      color: var(--text-color-3);
+    }
+
+    .discount-text {
+      color: @danger-color;
+    }
+
+    .price-total {
+      margin-top: @padding-xs;
+      padding-top: @padding-xs;
+      border-top: 1px solid var(--border-color);
+      color: var(--text-color);
+      font-weight: 500;
+    }
+
+    .total-amount {
+      font-size: @font-size-xl;
+      font-weight: 600;
+      color: @danger-color;
+    }
+
+    .price-tip,
+    .price-empty {
+      font-size: @font-size-sm;
+      color: var(--text-color-3);
+    }
+
+    .price-tip {
+      text-align: right;
+    }
+
+    .price-error {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: @padding-sm;
+      color: @danger-color;
+    }
+
+    .retry-btn {
+      flex-shrink: 0;
+      color: var(--primary-color);
+      cursor: pointer;
+    }
   }
 
   .submit-section {

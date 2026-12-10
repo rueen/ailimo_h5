@@ -53,6 +53,32 @@
               <van-cell title="预约时间" :label="formatTimeSlots(orderDetail.time_slots)" />
             </van-cell-group>
           </div>
+
+          <div class="detail-section">
+            <div class="section-title">费用信息</div>
+            <van-cell-group>
+              <template v-if="!isBlankValue(orderDetail.unit_price)">
+                <van-cell
+                  title="单价"
+                  :value="`${formatEquipmentPrice(orderDetail.unit_price)} × ${orderDetail.time_slots?.length || 0}`"
+                />
+                <van-cell title="原价" :value="formatMoney(orderDetail.original_amount)" />
+                <van-cell
+                  v-if="hasDiscount(orderDetail.discount_rate)"
+                  title="折扣"
+                  :value="formatDiscount(orderDetail.discount_rate)"
+                />
+              </template>
+              <van-cell title="订单金额">
+                <template #value>
+                  <span class="amount-text">{{ formatMoney(orderDetail.amount) }}</span>
+                </template>
+                <template v-if="isManualAmount" #label>
+                  <span class="amount-tip">金额已由工作人员调整</span>
+                </template>
+              </van-cell>
+            </van-cell-group>
+          </div>
         </template>
 
         <!-- 笼位预约详情 -->
@@ -202,6 +228,7 @@ import { getMyOrderDetail } from '@/api/order'
 import { formatTimeSlotsDisplay, getReservationPeriod } from '@/utils/timeSlot'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useCompanyStore } from '@/stores/company'
+import { formatMoney, formatDiscount, formatEquipmentPrice, hasDiscount, isBlankValue } from '@/utils/price'
 
 const route = useRoute()
 const router = useRouter()
@@ -213,6 +240,11 @@ const orderDetail = ref(null)
  * 公司信息（客服电话来源）
  */
 const companyInfo = computed(() => companyStore.companyInfo)
+
+/**
+ * 订单金额是否经过人工调整
+ */
+const isManualAmount = computed(() => !isBlankValue(orderDetail.value?.manual_amount))
 
 /**
  * 性别映射
@@ -401,6 +433,17 @@ onMounted(() => {
           line-height: 1.5;
           text-align: left;
         }
+      }
+
+      .amount-text {
+        font-size: @font-size-lg;
+        font-weight: 600;
+        color: @danger-color;
+      }
+
+      .amount-tip {
+        font-size: @font-size-sm;
+        color: var(--text-color-3);
       }
 
       .order-sn-cell {

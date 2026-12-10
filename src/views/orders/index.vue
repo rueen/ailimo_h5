@@ -29,6 +29,9 @@
             <div class="order-info">
               <div class="order-title-text">{{ order.title }}</div>
             </div>
+            <div v-if="order.amount !== null && order.amount !== undefined" class="order-amount">
+              {{ formatMoney(order.amount) }}
+            </div>
             <van-icon name="arrow" class="order-arrow" />
           </div>
         </div>
@@ -47,6 +50,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import { getMyOrders } from '@/api/order'
 import PageTitle from '@/components/common/PageTitle.vue'
 import { getDateRangeText, formatDateRange } from '@/utils/timeSlot'
+import { formatMoney } from '@/utils/price'
 
 const router = useRouter()
 const loading = ref(false)
@@ -215,6 +219,13 @@ function goDetail(order) {
           color: var(--text-color-2);
           .ellipsis();
         }
+      }
+
+      .order-amount {
+        flex-shrink: 0;
+        font-size: @font-size-md;
+        font-weight: 600;
+        color: @danger-color;
       }
 
       .order-arrow {
