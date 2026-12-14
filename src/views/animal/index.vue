@@ -77,7 +77,7 @@
           <!-- 数量 -->
           <van-field
             v-model="formData.quantity"
-            type="number"
+            type="digit"
             label="数量"
             placeholder="请输入数量"
             required
@@ -155,6 +155,42 @@
             show-word-limit
           />
         </van-cell-group>
+
+        <div v-if="formData.variety_id && formData.specification_id" class="price-summary">
+          <template v-if="!canQuote">
+            <div class="price-empty">{{ priceEmptyText }}</div>
+          </template>
+          <template v-else-if="quote && quote.priced">
+            <div class="price-line">
+              <span>{{ formatMoney(quote.unit_price) }} × {{ quote.quantity }} 只</span>
+              <span :class="{ 'line-through': hasDiscount(quote.discount_rate) }">
+                {{ formatMoney(quote.original_amount) }}
+              </span>
+            </div>
+            <div v-if="hasDiscount(quote.discount_rate)" class="price-line">
+              <span>折扣</span>
+              <span class="discount-text">{{ formatDiscount(quote.discount_rate) }}</span>
+            </div>
+            <div class="price-line price-total">
+              <span>预计金额</span>
+              <span class="total-amount">{{ formatMoney(quote.calculated_amount) }}</span>
+            </div>
+            <div v-if="quote.price_note" class="price-tip">{{ quote.price_note }}</div>
+            <div class="price-tip">最终金额以订单详情为准</div>
+          </template>
+          <template v-else-if="quote && !quote.priced">
+            <div class="price-empty">未标价，费用请咨询客服</div>
+          </template>
+          <template v-else-if="quoteError">
+            <div class="price-empty price-error">
+              <span>费用计算失败{{ quoteError === true ? '' : `：${quoteError}` }}</span>
+              <span class="retry-btn" @click="refreshQuote">重试</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="price-empty"><van-loading size="16px">计算中...</van-loading></div>
+          </template>
+        </div>
         
         <!-- 提交按钮 -->
         <div class="submit-section">
@@ -164,6 +200,7 @@
             type="primary"
             native-type="submit"
             :loading="submitting"
+            :disabled="submitting"
           >
             提交订单
           </van-button>
@@ -174,14 +211,15 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showSuccessToast, showDialog } from 'vant'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import RegionPicker from '@/components/common/RegionPicker.vue'
 import UniversalPicker from '@/components/common/UniversalPicker.vue'
 import UniversalDatePicker from '@/components/common/UniversalDatePicker.vue'
-import { createAnimalOrder } from '@/api/animal'
+import { createAnimalOrder, quoteAnimalOrder } from '@/api/animal'
+import { formatMoney, formatDiscount, hasDiscount } from '@/utils/price'
 import {
   getAnimalBrands,
   getAnimalVarieties,
@@ -238,9 +276,127 @@ const varietyOptions = ref([])
  */
 const specificationOptions = ref([])
 
+const quote = ref(null)
+const quoteError = ref(false)
+const quotePending = ref(false)
+let quoteTimer = null
+let quoteSeq = 0
+
 /**
- * 性别选项
+ * 数量是否为 1-99999 的整数
+ * @param {*} value
+ * @returns {boolean}
  */
+function isValidQuantity(value) {
+  const text = String(value ?? '').trim()
+  if (!/^\d+$/.test(text)) return false
+  const n = Number(text)
+  return Number.isInteger(n) && n >= 1 && n <= 99999
+}
+
+/**
+ * 品系、规格、性别和合法数量都齐了才报价
+ */
+const canQuote = computed(() => (
+  !!formData.value.variety_id
+  && !!formData.value.specification_id
+  && formData.value.gender !== null
+  && formData.value.gender !== undefined
+  && formData.value.gender !== ''
+  && isValidQuantity(formData.value.quantity)
+))
+
+/**
+ * 费用区在不能报价时的说明
+ */
+const priceEmptyText = computed(() => {
+  const genderReady = formData.value.gender !== null
+    && formData.value.gender !== undefined
+    && formData.value.gender !== ''
+  const quantityText = String(formData.value.quantity ?? '').trim()
+  if (formData.value.variety_id && formData.value.specification_id && genderReady && quantityText && !isValidQuantity(quantityText)) {
+    return '数量须为 1-99999 的整数'
+  }
+  return '选择性别并填写数量后自动计算费用'
+})
+
+/**
+ * 请求报价（防抖，并丢弃过期响应）。条件变化后先清掉上一次结果，避免确认框使用旧金额。
+ */
+function refreshQuote() {
+  clearTimeout(quoteTimer)
+  const seq = ++quoteSeq
+  quote.value = null
+  quoteError.value = false
+  if (!canQuote.value) {
+    quotePending.value = false
+    return
+  }
+  quotePending.value = true
+  quoteTimer = setTimeout(async () => {
+    try {
+      const result = await quoteAnimalOrder({
+        variety_id: formData.value.variety_id,
+        specification_id: formData.value.specification_id,
+        gender: formData.value.gender,
+        quantity: Number(formData.value.quantity)
+      })
+      if (seq === quoteSeq) quote.value = result
+    } catch (error) {
+      if (seq === quoteSeq) {
+        quote.value = null
+        quoteError.value = error?.message || true
+      }
+    } finally {
+      if (seq === quoteSeq) quotePending.value = false
+    }
+  }, 300)
+}
+
+/**
+ * 等到当前这次报价结束。
+ * @returns {Promise<void>}
+ */
+function waitForQuote() {
+  if (!quotePending.value) return Promise.resolve()
+  return new Promise((resolve) => {
+    const stop = watch(quotePending, (pending) => {
+      if (!pending) {
+        stop()
+        resolve()
+      }
+    })
+  })
+}
+
+/**
+ * 确认框中的费用说明。报价失败不写成询价。
+ * @returns {string}
+ */
+function getPriceConfirmText() {
+  if (quoteError.value) return '费用计算失败，最终金额以订单详情为准'
+  if (quote.value?.priced) {
+    const discountText = hasDiscount(quote.value.discount_rate)
+      ? `（${formatDiscount(quote.value.discount_rate)}）`
+      : ''
+    return `预计金额 ${formatMoney(quote.value.calculated_amount)}${discountText}`
+  }
+  if (quote.value && quote.value.priced === false) {
+    return '当前为询价，提交后由工作人员确认费用'
+  }
+  return '最终金额以订单详情为准'
+}
+
+watch(
+  () => [
+    formData.value.variety_id,
+    formData.value.specification_id,
+    formData.value.gender,
+    formData.value.quantity
+  ],
+  refreshQuote
+)
+
 const genderOptions = ref([
   { text: '雌性', value: 0 },
   { text: '雄性', value: 1 },
@@ -287,12 +443,9 @@ const phoneRules = [
  */
 const quantityRules = [
   { required: true, message: '请输入数量' },
-  { 
+  {
     validator: (val) => {
-      const n = Number(val)
-      if (!val || isNaN(n) || n <= 0) {
-        return '数量必须大于 0'
-      }
+      if (!isValidQuantity(val)) return '数量必须是 1-99999 的整数'
       return true
     }
   }
@@ -431,9 +584,11 @@ function viewPrice() {
 }
 
 /**
- * 提交表单
+ * 提交表单。等报价和确认期间就锁定按钮，避免连点弹出多个确认框。
  */
 async function handleSubmit() {
+  if (submitting.value) return
+  submitting.value = true
   try {
     // 表单验证
     await formRef.value?.validate()
@@ -441,18 +596,18 @@ async function handleSubmit() {
     // 验证地区选择
     if (!regionValue.value.province_id || !regionValue.value.city_id || !regionValue.value.district_id) {
       showToast('请选择完整的省市区')
+      submitting.value = false
       return
     }
     
-    // 二次确认
+    if (canQuote.value) await waitForQuote()
+
     await showDialog({
       title: '确认提交',
-      message: '确认提交动物订购订单吗?',
+      message: `确认提交动物订购订单吗？\n${getPriceConfirmText()}`,
       confirmButtonText: '确认',
       cancelButtonText: '取消'
     })
-    
-    submitting.value = true
     
     // 组装提交数据
     const submitData = {
@@ -480,17 +635,16 @@ async function handleSubmit() {
     
     showSuccessToast('提交成功，请等待处理')
     
-    // 延迟返回,让用户看到成功提示
+    // 延迟返回,让用户看到成功提示。成功后保持锁定，避免返回前再提交一次
     setTimeout(() => {
       router.back()
     }, 1500)
   } catch (error) {
+    submitting.value = false
     if (error !== 'cancel') {
       console.error('提交失败:', error)
       showToast(error.message || '提交失败')
     }
-  } finally {
-    submitting.value = false
   }
 }
 </script>
@@ -502,6 +656,64 @@ async function handleSubmit() {
   .submit-section {
     margin-top: @padding-xl;
     padding: 0 @padding-md;
+  }
+
+  .price-summary {
+    margin: @padding-md 0;
+    padding: @padding-md;
+    background-color: var(--bg-color-white);
+    border-radius: @border-radius-md;
+    font-size: @font-size-md;
+    color: var(--text-color-2);
+
+    .price-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      line-height: 28px;
+    }
+
+    .line-through {
+      text-decoration: line-through;
+      color: var(--text-color-3);
+    }
+
+    .discount-text {
+      color: @danger-color;
+    }
+
+    .price-total {
+      margin-top: @padding-xs;
+    }
+
+    .total-amount {
+      font-size: @font-size-xl;
+      font-weight: 600;
+      color: @danger-color;
+    }
+
+    .price-tip,
+    .price-empty {
+      font-size: @font-size-sm;
+      color: var(--text-color-3);
+    }
+
+    .price-tip {
+      text-align: right;
+    }
+
+    .price-error {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: @padding-sm;
+      color: @danger-color;
+    }
+
+    .retry-btn {
+      flex-shrink: 0;
+      color: var(--primary-color);
+    }
   }
   
   :deep(.van-cell-group) {

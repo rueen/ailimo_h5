@@ -71,10 +71,10 @@
               </template>
               <van-cell title="订单金额">
                 <template #value>
-                  <span class="amount-text">{{ formatMoney(orderDetail.amount) }}</span>
-                </template>
-                <template v-if="isManualAmount" #label>
-                  <span class="amount-tip">金额已由工作人员调整</span>
+                  <div class="amount-value">
+                    <span class="amount-text">{{ formatMoney(orderDetail.amount, '询价') }}</span>
+                    <span v-if="isManualAmount" class="amount-tip">金额已由工作人员调整</span>
+                  </div>
                 </template>
               </van-cell>
             </van-cell-group>
@@ -144,7 +144,7 @@
               <van-cell title="性别" :value="orderDetail.gender_text" />
               <van-cell title="环境" :value="orderDetail.environment?.name" />
               <van-cell title="要求" :value="orderDetail.requirement?.name" />
-              <van-cell v-if="orderDetail.quantity != null" title="数量" :value="`${orderDetail.quantity}`" />
+              <van-cell v-if="orderDetail.quantity != null" title="数量" :value="`${orderDetail.quantity} 只`" />
               <van-cell title="是否打耳标" :value="getNeedEarTagText(orderDetail.need_ear_tag)" />
               <van-cell v-if="orderDetail.remark" title="备注" :value="orderDetail.remark" />
             </van-cell-group>
@@ -168,6 +168,34 @@
                 :value="getRegionText(orderDetail)" 
               />
               <van-cell title="详细地址" :label="orderDetail.address" />
+            </van-cell-group>
+          </div>
+
+          <div class="detail-section">
+            <div class="section-title">费用信息</div>
+            <van-cell-group>
+              <template v-if="!isBlankValue(orderDetail.unit_price)">
+                <van-cell
+                  title="单价"
+                  :value="`${formatAnimalPrice(orderDetail.unit_price)} × ${orderDetail.quantity || 0} 只`"
+                />
+                <van-cell title="原价" :value="formatMoney(orderDetail.original_amount)" />
+                <van-cell
+                  v-if="hasDiscount(orderDetail.discount_rate)"
+                  title="折扣"
+                  :value="formatDiscount(orderDetail.discount_rate)"
+                />
+              </template>
+              <van-cell title="订单金额">
+                <template #value>
+                  <div class="amount-value">
+                    <span class="amount-text">
+                      {{ isBlankValue(orderDetail.amount) ? '询价' : formatMoney(orderDetail.amount) }}
+                    </span>
+                    <span v-if="isManualAmount" class="amount-tip">金额已由工作人员调整</span>
+                  </div>
+                </template>
+              </van-cell>
             </van-cell-group>
           </div>
         </template>
@@ -228,7 +256,7 @@ import { getMyOrderDetail } from '@/api/order'
 import { formatTimeSlotsDisplay, getReservationPeriod } from '@/utils/timeSlot'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useCompanyStore } from '@/stores/company'
-import { formatMoney, formatDiscount, formatEquipmentPrice, hasDiscount, isBlankValue } from '@/utils/price'
+import { formatMoney, formatDiscount, formatEquipmentPrice, formatAnimalPrice, hasDiscount, isBlankValue } from '@/utils/price'
 
 const route = useRoute()
 const router = useRouter()
@@ -242,7 +270,8 @@ const orderDetail = ref(null)
 const companyInfo = computed(() => companyStore.companyInfo)
 
 /**
- * 订单金额是否经过人工调整
+ * 管理员填写了调整金额时，明细按原价计算，订单金额取调整后的金额。
+ * @returns {boolean}
  */
 const isManualAmount = computed(() => !isBlankValue(orderDetail.value?.manual_amount))
 
@@ -435,15 +464,26 @@ onMounted(() => {
         }
       }
 
+      .amount-value {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+      }
+
       .amount-text {
         font-size: @font-size-lg;
         font-weight: 600;
         color: @danger-color;
+        line-height: 1.4;
       }
 
       .amount-tip {
+        margin-top: 2px;
         font-size: @font-size-sm;
+        font-weight: 400;
+        line-height: 1.4;
         color: var(--text-color-3);
+        white-space: nowrap;
       }
 
       .order-sn-cell {

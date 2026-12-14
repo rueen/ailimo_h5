@@ -27,21 +27,6 @@
             <van-icon name="arrow" class="service-arrow" />
           </div>
 
-          <!-- 单价 -->
-          <van-cell v-if="selectedEquipment" title="单价">
-            <template #value>
-              <span class="unit-price">{{ formatEquipmentPrice(selectedEquipment.price) }}</span>
-              <van-tag
-                v-if="hasDiscount(userDiscount) && !isBlankValue(selectedEquipment.price)"
-                type="danger"
-                plain
-                class="discount-tag"
-              >
-                您享{{ formatDiscount(userDiscount) }}
-              </van-tag>
-            </template>
-          </van-cell>
-
           <!-- 备注 -->
           <van-field
             v-model="form.remark"
@@ -68,7 +53,7 @@
         <!-- 费用预估 -->
         <div v-if="selectedEquipment" class="price-summary">
           <template v-if="isBlankValue(selectedEquipment.price)">
-            <div class="price-empty">该设备暂未标价，费用请咨询客服</div>
+            <div class="price-empty">未标价，费用请咨询客服</div>
           </template>
           <template v-else-if="selectedSlotCount === 0">
             <div class="price-empty">选择预约时间段后自动计算费用</div>
@@ -129,7 +114,7 @@ import DateTimeSlotPicker from '@/components/common/DateTimeSlotPicker.vue'
 import { getEquipmentList, getEquipmentAvailableSlots, createEquipmentOrder, quoteEquipmentOrder } from '@/api/equipment'
 import { useConfigStore } from '@/stores/config'
 import { flattenTimeSlots, formatSlotsForConfirm } from '@/utils/timeSlot'
-import { formatMoney, formatDiscount, formatEquipmentPrice, hasDiscount, isBlankValue } from '@/utils/price'
+import { formatMoney, formatDiscount, hasDiscount, isBlankValue } from '@/utils/price'
 
 const router = useRouter()
 const configStore = useConfigStore()
@@ -195,10 +180,6 @@ const selectedSlotCount = computed(() => selectedSlots.value.length)
  */
 const quote = ref(null)
 /**
- * 当前用户的设备预约折扣（来自报价结果，报价刷新期间保持不变，避免闪烁）
- */
-const userDiscount = ref(null)
-/**
  * 报价失败信息（false 表示无错误）
  */
 const quoteError = ref(false)
@@ -224,7 +205,6 @@ function refreshQuote() {
       })
       if (seq === quoteSeq) {
         quote.value = result
-        userDiscount.value = result?.discount_rate ?? null
       }
     } catch (error) {
       console.error('获取费用预估失败:', error)
@@ -428,15 +408,6 @@ onMounted(() => {
     padding: @padding-md;
     background-color: var(--bg-color-white);
     border-radius: @border-radius-md;
-  }
-
-  .unit-price {
-    color: @danger-color;
-    font-weight: 600;
-  }
-
-  .discount-tag {
-    margin-left: @padding-xs;
   }
 
   .price-summary {
