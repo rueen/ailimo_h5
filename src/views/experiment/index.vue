@@ -112,7 +112,7 @@
               <span>预计金额</span>
               <span class="total-amount">{{ formatMoney(quote.amount, '询价') }}</span>
             </div>
-            <div class="price-tip">操作费未定价时合计为询价。最终金额以订单详情为准。</div>
+            <div class="price-tip">{{ priceTip }}</div>
           </template>
           <template v-else-if="quoteError">
             <div class="price-empty price-error">
@@ -154,7 +154,7 @@ import { getAnimalTypes, getOperationContents } from '@/api/common'
 import { useConfigStore } from '@/stores/config'
 import PageTitle from '@/components/common/PageTitle.vue'
 import { flattenTimeSlots, formatSlotsForConfirm } from '@/utils/timeSlot'
-import { formatMoney, formatDiscount, hasDiscount } from '@/utils/price'
+import { formatMoney, formatDiscount, hasDiscount, isBlankValue } from '@/utils/price'
 
 const router = useRouter()
 const configStore = useConfigStore()
@@ -219,6 +219,16 @@ const quantityRules = [
 
 const quote = ref(null)
 const quoteError = ref(false)
+
+/**
+ * 已有预计金额时不再解释询价规则
+ * @returns {string}
+ */
+const priceTip = computed(() => {
+  const tail = '最终金额以订单详情为准。'
+  if (isBlankValue(quote.value?.amount)) return `操作费未定价时合计为询价。${tail}`
+  return tail
+})
 let quoteTimer = null
 let quoteSeq = 0
 

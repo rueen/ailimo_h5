@@ -60,7 +60,7 @@
           </template>
           <template v-else-if="quote && quote.priced">
             <div class="price-line">
-              <span>{{ formatMoney(quote.unit_price) }} × {{ quote.slot_count }} 个时间段</span>
+              <span>{{ formatMoney(quote.unit_price) }}/半小时 × {{ quote.slot_count }} 个时间段</span>
               <span :class="{ 'line-through': hasDiscount(quote.discount_rate) }">
                 {{ formatMoney(quote.original_amount) }}
               </span>
