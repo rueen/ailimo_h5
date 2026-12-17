@@ -29,7 +29,7 @@
             <div class="order-info">
               <div class="order-title-text">{{ order.title }}</div>
             </div>
-            <div v-if="order.type === 'equipment' || order.type === 'animal'" class="order-amount">
+            <div v-if="order.type === 'equipment' || order.type === 'animal' || order.type === 'experiment'" class="order-amount">
               {{ formatMoney(order.amount, '询价') }}
             </div>
             <van-icon name="arrow" class="order-arrow" />

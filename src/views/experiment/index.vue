@@ -67,6 +67,63 @@
             />
           </div>
         </van-cell-group>
+
+        <div v-if="formData.operation_content_id && formData.animal_type_id" class="price-summary">
+          <template v-if="!canQuote">
+            <div class="price-empty">填写动物数量后自动计算费用</div>
+          </template>
+          <template v-else-if="quote">
+            <div class="price-line">
+              <span>操作费</span>
+              <span>{{ formatMoney(quote.calculated_amount, '询价') }}</span>
+            </div>
+            <div v-if="quote.priced" class="price-line">
+              <span>
+                {{ formatMoney(quote.unit_price) }} × {{ quote.billable_quantity }}
+                <template v-if="Number(quote.billable_quantity) !== Number(quote.quantity)">
+                  （按最低 {{ quote.billable_quantity }} 只）
+                </template>
+              </span>
+              <span :class="{ 'line-through': hasDiscount(quote.discount_rate) }">
+                {{ formatMoney(quote.original_amount) }}
+              </span>
+            </div>
+            <div v-else class="price-empty">{{ quote.hint || '操作费询价，请咨询客服' }}</div>
+            <div v-if="hasDiscount(quote.discount_rate)" class="price-line">
+              <span>折扣</span>
+              <span class="discount-text">{{ formatDiscount(quote.discount_rate) }}</span>
+            </div>
+            <div v-if="quote.price_note" class="price-tip">{{ quote.price_note }}</div>
+            <div v-for="line in quote.overtime_detail || []" :key="line.slot" class="overtime-item">
+              <div class="overtime-head">
+                <span class="overtime-slot">{{ line.date }} {{ line.start }}-{{ line.end }}</span>
+                <span v-if="line.day_type_text" class="overtime-day">{{ line.day_type_text }}</span>
+              </div>
+              <div class="price-line">
+                <span class="overtime-formula">{{ line.unpriced ? (line.hint || '询价') : (line.formula || '不计') }}</span>
+                <span>{{ line.unpriced ? '询价' : formatMoney(line.amount) }}</span>
+              </div>
+            </div>
+            <div class="price-line">
+              <span>加班费</span>
+              <span>{{ formatMoney(quote.overtime_calculated, quote.overtime_hint || '询价') }}</span>
+            </div>
+            <div class="price-line price-total">
+              <span>预计金额</span>
+              <span class="total-amount">{{ formatMoney(quote.amount, '询价') }}</span>
+            </div>
+            <div class="price-tip">操作费未定价时合计为询价。最终金额以订单详情为准。</div>
+          </template>
+          <template v-else-if="quoteError">
+            <div class="price-empty price-error">
+              <span>费用计算失败{{ quoteError === true ? '' : `：${quoteError}` }}</span>
+              <span class="retry-btn" @click="refreshQuote">重试</span>
+            </div>
+          </template>
+          <template v-else>
+            <div class="price-empty"><van-loading size="16px">计算中...</van-loading></div>
+          </template>
+        </div>
         
         <!-- 提交按钮 -->
         <div class="submit-section">
@@ -86,17 +143,18 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showSuccessToast, showDialog } from 'vant'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import UniversalPicker from '@/components/common/UniversalPicker.vue'
 import DateTimeSlotPicker from '@/components/common/DateTimeSlotPicker.vue'
-import { getExperimentTimeSlots, createExperimentOrder } from '@/api/experiment'
+import { getExperimentTimeSlots, createExperimentOrder, quoteExperimentOrder } from '@/api/experiment'
 import { getAnimalTypes, getOperationContents } from '@/api/common'
 import { useConfigStore } from '@/stores/config'
 import PageTitle from '@/components/common/PageTitle.vue'
 import { flattenTimeSlots, formatSlotsForConfirm } from '@/utils/timeSlot'
+import { formatMoney, formatDiscount, hasDiscount } from '@/utils/price'
 
 const router = useRouter()
 const configStore = useConfigStore()
@@ -159,6 +217,70 @@ const quantityRules = [
   }
 ]
 
+const quote = ref(null)
+const quoteError = ref(false)
+let quoteTimer = null
+let quoteSeq = 0
+
+/**
+ * 数量是 1-99999 的整数时才询价
+ * @returns {boolean}
+ */
+const canQuote = computed(() => {
+  const quantity = Number(formData.value.quantity)
+  return Number.isInteger(quantity) && quantity >= 1 && quantity <= 99999
+})
+
+/**
+ * 请求报价。操作费未定价时合计为询价，加班费仍单独展示。
+ */
+function refreshQuote() {
+  clearTimeout(quoteTimer)
+  quote.value = null
+  quoteError.value = false
+  const seq = ++quoteSeq
+  if (!formData.value.operation_content_id || !formData.value.animal_type_id || !canQuote.value) return
+
+  quoteTimer = setTimeout(async () => {
+    try {
+      const result = await quoteExperimentOrder({
+        operation_content_id: formData.value.operation_content_id,
+        animal_type_id: formData.value.animal_type_id,
+        quantity: Number(formData.value.quantity),
+        time_slots: flattenTimeSlots(dateTimeValue.value)
+      })
+      if (seq === quoteSeq) quote.value = result
+    } catch (error) {
+      console.error('获取费用预估失败:', error)
+      if (seq === quoteSeq) quoteError.value = error?.message || true
+    }
+  }, 300)
+}
+
+watch(
+  () => [
+    formData.value.operation_content_id,
+    formData.value.animal_type_id,
+    formData.value.quantity,
+    JSON.stringify(dateTimeValue.value)
+  ],
+  refreshQuote
+)
+
+/**
+ * 确认弹窗中的费用说明
+ * @returns {string}
+ */
+function getPriceConfirmText() {
+  if (!quote.value) return '费用：以订单详情为准'
+  const operationText = quote.value.priced
+    ? `操作费：${formatMoney(quote.value.calculated_amount)}${hasDiscount(quote.value.discount_rate) ? `（${formatDiscount(quote.value.discount_rate)}）` : ''}`
+    : '操作费：询价（请咨询客服）'
+  const overtimeText = `加班费：${formatMoney(quote.value.overtime_calculated, quote.value.overtime_hint || '询价')}`
+  const totalText = `预计金额：${formatMoney(quote.value.amount, '询价')}`
+  return `${operationText}\n${overtimeText}\n${totalText}`
+}
+
 /**
  * 初始化数据
  */
@@ -166,7 +288,7 @@ onMounted(async () => {
   await Promise.all([
     loadOperationContents(),
     loadAnimalTypes(),
-    loadTimeSlots(),
+    timeSlotsReady,
     configStore.loadAdvanceDays()
   ])
 })
@@ -217,6 +339,13 @@ async function loadTimeSlots() {
 }
 
 /**
+ * 预设时间段请求。
+ * 日期组件挂载后会立刻取今天的时间段，而这份列表要等接口返回。
+ * 在页面初始化时就发起，并让取数函数等待它，避免首次进入读到空列表。
+ */
+const timeSlotsReady = loadTimeSlots()
+
+/**
  * 操作内容改变事件
  */
 function onOperationContentChange({ selectedOption }) {
@@ -237,7 +366,9 @@ function onAnimalTypeChange({ selectedOption }) {
  * @param {string} date - 日期（实验代操作不需要查询可用时间段，直接返回预设的时间段）
  */
 async function fetchTimeSlots(date) {
-  // 实验代操作的时间段是预设的，所有时间段都可用
+  // 实验代操作的时间段是预设的，所有时间段都可用。
+  // 首次进入时日期组件会立刻调用这里，必须等预设列表加载完再返回。
+  await timeSlotsReady
   return allTimeSlots.value.map(slot => ({
     ...slot,
     available: true,
@@ -300,7 +431,7 @@ async function handleSubmit() {
     }
     
     // 二次确认
-    const confirmMessage = `确认预约 ${formData.value.quantity} 只动物的实验代操作吗？\n\n预约信息：\n${formatSlotsForConfirm(dateTimeValue.value)}`
+    const confirmMessage = `确认预约 ${formData.value.quantity} 只动物的实验代操作吗？\n\n预约信息：\n${formatSlotsForConfirm(dateTimeValue.value)}\n\n${getPriceConfirmText()}`
     
     await showDialog({
       title: '确认提交',
@@ -350,6 +481,105 @@ async function handleSubmit() {
     padding: @padding-md;
     background-color: var(--bg-color-white);
     border-radius: @border-radius-md;
+  }
+
+  .price-summary {
+    margin: @padding-md 0;
+    padding: @padding-md;
+    background-color: var(--bg-color-white);
+    border-radius: @border-radius-md;
+    font-size: @font-size-md;
+    color: var(--text-color-2);
+
+    .price-line {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: @padding-sm;
+      line-height: 28px;
+
+      > span:first-child {
+        min-width: 0;
+      }
+
+      > span:last-child {
+        flex-shrink: 0;
+        white-space: nowrap;
+        text-align: right;
+      }
+    }
+
+    .overtime-item {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border-color);
+    }
+
+    .overtime-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      line-height: 20px;
+      font-size: @font-size-sm;
+      color: var(--text-color-3);
+    }
+
+    .overtime-slot {
+      min-width: 0;
+    }
+
+    .overtime-day {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .overtime-formula {
+      font-size: @font-size-sm;
+      color: var(--text-color-3);
+    }
+
+    .line-through {
+      text-decoration: line-through;
+      color: var(--text-color-3);
+    }
+
+    .discount-text {
+      color: @danger-color;
+    }
+
+    .price-total {
+      margin-top: @padding-xs;
+      padding-top: @padding-xs;
+      border-top: 1px solid var(--border-color);
+      color: var(--text-color);
+      font-weight: 500;
+    }
+
+    .total-amount {
+      font-size: @font-size-xl;
+      font-weight: 600;
+      color: @danger-color;
+    }
+
+    .price-tip,
+    .price-empty {
+      font-size: @font-size-sm;
+      color: var(--text-color-3);
+    }
+
+    .price-error {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: @padding-sm;
+      color: @danger-color;
+    }
+
+    .retry-btn {
+      flex-shrink: 0;
+      color: var(--primary-color);
+    }
   }
   
   .submit-section {

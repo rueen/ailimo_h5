@@ -27,3 +27,16 @@ export function createExperimentOrder(data) {
     data
   })
 }
+
+/**
+ * 实验代操作报价（下单前预估，按当前登录用户折扣计算）
+ * @param {object} data - { operation_content_id, animal_type_id, quantity, time_slots }
+ * @returns {Promise}
+ */
+export function quoteExperimentOrder(data) {
+  return request({
+    url: '/h5/experiment-orders/quote',
+    method: 'post',
+    data
+  })
+}

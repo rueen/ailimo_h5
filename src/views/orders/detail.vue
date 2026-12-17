@@ -131,6 +131,35 @@
               <van-cell title="预约时间" :label="formatTimeSlots(orderDetail.time_slots)" />
             </van-cell-group>
           </div>
+
+          <div class="detail-section">
+            <div class="section-title">费用信息</div>
+            <van-cell-group>
+              <van-cell
+                title="操作费"
+                :value="formatMoney(experimentOperationAmount, '询价')"
+                :label="experimentOperationLabel"
+              />
+              <van-cell
+                v-if="hasDiscount(orderDetail.discount_rate)"
+                title="折扣"
+                :value="formatDiscount(orderDetail.discount_rate)"
+              />
+              <van-cell class="overtime-cell" title="加班费" :label="experimentOvertimeLabel || undefined">
+                <template #value>
+                  {{ formatMoney(experimentOvertimeAmount, '询价') }}
+                </template>
+              </van-cell>
+              <van-cell title="订单金额">
+                <template #value>
+                  <div class="amount-value">
+                    <span class="amount-text">{{ formatMoney(orderDetail.amount, '询价') }}</span>
+                    <span v-if="isExperimentAdjusted" class="amount-tip">金额已由工作人员调整</span>
+                  </div>
+                </template>
+              </van-cell>
+            </van-cell-group>
+          </div>
         </template>
 
         <!-- 动物订购详情 -->
@@ -274,6 +303,64 @@ const companyInfo = computed(() => companyStore.companyInfo)
  * @returns {boolean}
  */
 const isManualAmount = computed(() => !isBlankValue(orderDetail.value?.manual_amount))
+
+/**
+ * 实验代操作的操作费或加班费被工作人员改过
+ * @returns {boolean}
+ */
+const isExperimentAdjusted = computed(() => (
+  !isBlankValue(orderDetail.value?.manual_amount)
+  || !isBlankValue(orderDetail.value?.overtime_manual_amount)
+))
+
+/**
+ * 操作费展示金额：有手工调整时用调整金额，否则用计算金额
+ * @returns {number|null}
+ */
+const experimentOperationAmount = computed(() => {
+  const detail = orderDetail.value
+  if (!detail) return null
+  if (!isBlankValue(detail.manual_amount)) return detail.manual_amount
+  return detail.calculated_amount
+})
+
+/**
+ * 加班费展示金额：有整单调整时用调整金额
+ * @returns {number|null}
+ */
+const experimentOvertimeAmount = computed(() => {
+  const detail = orderDetail.value
+  if (!detail) return null
+  if (!isBlankValue(detail.overtime_manual_amount)) return detail.overtime_manual_amount
+  return detail.overtime_calculated
+})
+
+/**
+ * 操作费说明
+ * @returns {string}
+ */
+const experimentOperationLabel = computed(() => {
+  const detail = orderDetail.value
+  if (!detail || isBlankValue(detail.unit_price)) return '未设置单价，请咨询客服'
+  const unit = `${formatMoney(detail.unit_price)} × ${detail.billable_quantity || detail.quantity}`
+  if (Number(detail.billable_quantity) > Number(detail.quantity)) {
+    return `${unit}（不足按 ${detail.billable_quantity} 只计费）`
+  }
+  return unit
+})
+
+/**
+ * 加班明细说明。没有快照时留空，金额仍显示询价；没选时段才写无加班时段。
+ * @returns {string}
+ */
+const experimentOvertimeLabel = computed(() => {
+  const detail = orderDetail.value?.overtime_detail
+  if (detail == null) return ''
+  if (!detail.length) return '无加班时段'
+  return detail.map((line) => (
+    `${line.date || ''} ${line.start || ''}-${line.end || ''} ${line.day_type_text || ''} ${line.formula || line.hint || ''}`.trim()
+  )).join('\n')
+})
 
 /**
  * 性别映射
@@ -461,6 +548,10 @@ onMounted(() => {
           margin-top: 4px;
           line-height: 1.5;
           text-align: left;
+        }
+
+        &.overtime-cell .van-cell__label {
+          white-space: pre-line;
         }
       }
 
