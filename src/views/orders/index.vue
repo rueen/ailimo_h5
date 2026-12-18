@@ -30,7 +30,7 @@
               <div class="order-title-text">{{ order.title }}</div>
             </div>
             <div v-if="order.type === 'equipment' || order.type === 'animal' || order.type === 'experiment'" class="order-amount">
-              {{ formatMoney(order.amount, '询价') }}
+              {{ formatMoney(displayOrderAmount(order), '询价') }}
             </div>
             <van-icon name="arrow" class="order-arrow" />
           </div>
@@ -50,7 +50,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import { getMyOrders } from '@/api/order'
 import PageTitle from '@/components/common/PageTitle.vue'
 import { getDateRangeText, formatDateRange } from '@/utils/timeSlot'
-import { formatMoney } from '@/utils/price'
+import { formatMoney, animalPayableAmount } from '@/utils/price'
 
 const router = useRouter()
 const loading = ref(false)
@@ -58,6 +58,18 @@ const finished = ref(false)
 const orderList = ref([])
 const page = ref(0)
 const pageSize = 10
+
+/**
+ * 列表上展示的金额。动物订购在订购金额已定价时含运费和包装费。
+ * @param {Object} order
+ * @returns {number|string|null}
+ */
+function displayOrderAmount(order) {
+  if (order.type === 'animal') {
+    return animalPayableAmount(order.amount, order.shipping_fee, order.packaging_fee)
+  }
+  return order.amount
+}
 
 /**
  * 获取订单状态对应的标签类型

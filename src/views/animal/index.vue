@@ -171,15 +171,41 @@
               <span>折扣</span>
               <span class="discount-text">{{ formatDiscount(quote.discount_rate) }}</span>
             </div>
-            <div class="price-line price-total">
-              <span>预计金额</span>
-              <span class="total-amount">{{ formatMoney(quote.calculated_amount) }}</span>
+            <div class="price-line">
+              <span>订购金额</span>
+              <span>{{ formatMoney(quote.calculated_amount) }}</span>
             </div>
-            <div v-if="quote.price_note" class="price-tip">{{ quote.price_note }}</div>
-            <div class="price-tip">最终金额以订单详情为准</div>
+            <div class="price-line">
+              <span>运费</span>
+              <span>{{ formatMoney(quote.shipping_fee) }}</span>
+            </div>
+            <div class="price-line">
+              <span>包装费</span>
+              <span>{{ formatMoney(quote.packaging_fee) }}</span>
+            </div>
+            <div class="price-line price-total">
+              <span>预计合计</span>
+              <span class="total-amount">{{ formatMoney(quotePayable) }}</span>
+            </div>
+            <div class="price-notes">
+              <div v-if="quote.price_note">{{ quote.price_note }}</div>
+              <div>运费和包装费按单收取，特殊情况由工作人员调整</div>
+              <div>最终金额以订单详情为准</div>
+            </div>
           </template>
           <template v-else-if="quote && !quote.priced">
-            <div class="price-empty">未标价，费用请咨询客服</div>
+            <div class="price-line">
+              <span>运费</span>
+              <span>{{ formatMoney(quote.shipping_fee) }}</span>
+            </div>
+            <div class="price-line">
+              <span>包装费</span>
+              <span>{{ formatMoney(quote.packaging_fee) }}</span>
+            </div>
+            <div class="price-notes">
+              <div class="price-note-main">订购金额未标价，费用请咨询客服</div>
+              <div>运费和包装费按单收取，特殊情况由工作人员调整</div>
+            </div>
           </template>
           <template v-else-if="quoteError">
             <div class="price-empty price-error">
@@ -219,7 +245,7 @@ import RegionPicker from '@/components/common/RegionPicker.vue'
 import UniversalPicker from '@/components/common/UniversalPicker.vue'
 import UniversalDatePicker from '@/components/common/UniversalDatePicker.vue'
 import { createAnimalOrder, quoteAnimalOrder } from '@/api/animal'
-import { formatMoney, formatDiscount, hasDiscount } from '@/utils/price'
+import { formatMoney, formatDiscount, hasDiscount, animalPayableAmount } from '@/utils/price'
 import {
   getAnimalBrands,
   getAnimalVarieties,
@@ -370,19 +396,29 @@ function waitForQuote() {
 }
 
 /**
+ * 当前报价的应付合计。订购金额未定价时为 null。
+ */
+const quotePayable = computed(() => animalPayableAmount(
+  quote.value?.calculated_amount,
+  quote.value?.shipping_fee,
+  quote.value?.packaging_fee
+))
+
+/**
  * 确认框中的费用说明。报价失败不写成询价。
  * @returns {string}
  */
 function getPriceConfirmText() {
   if (quoteError.value) return '费用计算失败，最终金额以订单详情为准'
+  const feeText = `运费 ${formatMoney(quote.value?.shipping_fee)}，包装费 ${formatMoney(quote.value?.packaging_fee)}`
   if (quote.value?.priced) {
     const discountText = hasDiscount(quote.value.discount_rate)
       ? `（${formatDiscount(quote.value.discount_rate)}）`
       : ''
-    return `预计金额 ${formatMoney(quote.value.calculated_amount)}${discountText}`
+    return `预计合计 ${formatMoney(quotePayable.value)}${discountText}，含${feeText}`
   }
   if (quote.value && quote.value.priced === false) {
-    return '当前为询价，提交后由工作人员确认费用'
+    return `订购金额询价，${feeText}。提交后由工作人员确认费用`
   }
   return '最终金额以订单详情为准'
 }
@@ -700,6 +736,24 @@ async function handleSubmit() {
 
     .price-tip {
       text-align: right;
+    }
+
+    .price-notes {
+      margin-top: @padding-sm;
+      padding-top: @padding-sm;
+      border-top: 1px dashed var(--border-color);
+      font-size: @font-size-sm;
+      line-height: 1.6;
+      color: var(--text-color-3);
+      text-align: left;
+
+      > div + div {
+        margin-top: 2px;
+      }
+    }
+
+    .price-note-main {
+      color: var(--text-color-2);
     }
 
     .price-error {

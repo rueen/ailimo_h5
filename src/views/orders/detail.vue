@@ -215,7 +215,7 @@
                   :value="formatDiscount(orderDetail.discount_rate)"
                 />
               </template>
-              <van-cell title="订单金额">
+              <van-cell title="订购金额">
                 <template #value>
                   <div class="amount-value">
                     <span class="amount-text">
@@ -225,6 +225,9 @@
                   </div>
                 </template>
               </van-cell>
+              <van-cell title="运费" :value="formatMoney(orderDetail.shipping_fee)" />
+              <van-cell title="包装费" :value="formatMoney(orderDetail.packaging_fee)" />
+              <van-cell title="应付合计" :value="formatMoney(animalPayableAmount(orderDetail.amount, orderDetail.shipping_fee, orderDetail.packaging_fee), '询价')" />
             </van-cell-group>
           </div>
         </template>
@@ -285,7 +288,7 @@ import { getMyOrderDetail } from '@/api/order'
 import { formatTimeSlotsDisplay, getReservationPeriod } from '@/utils/timeSlot'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useCompanyStore } from '@/stores/company'
-import { formatMoney, formatDiscount, formatEquipmentPrice, formatAnimalPrice, hasDiscount, isBlankValue } from '@/utils/price'
+import { formatMoney, formatDiscount, formatEquipmentPrice, formatAnimalPrice, hasDiscount, isBlankValue, animalPayableAmount } from '@/utils/price'
 
 const route = useRoute()
 const router = useRouter()
